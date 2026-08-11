@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Evaluasi Dokumen Penawaran</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #f4f6f8;
+    margin: 0;
+    padding: 40px 20px;
+    color: #222;
+  }
+  .container {
+    max-width: 700px;
+    margin: 0 auto;
+    background: #fff;
+    border-radius: 10px;
+    padding: 32px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+  }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  p.subtitle { color: #666; margin-top: 0; margin-bottom: 24px; font-size: 14px; }
+
+  .upload-box {
+    border: 2px dashed #ccc;
+    border-radius: 8px;
+    padding: 30px;
+    text-align: center;
+    cursor: pointer;
+    transition: 0.2s;
+  }
+  .upload-box:hover { border-color: #4a90d9; background: #f8fbff; }
+  .upload-box.dragover { border-color: #4a90d9; background: #eaf3ff; }
+  .upload-box input { display: none; }
+  .file-name { margin-top: 10px; font-size: 13px; color: #4a90d9; font-weight: 600; }
+
+  button.submit-btn {
+    margin-top: 20px;
+    width: 100%;
+    padding: 12px;
+    background: #2c3e50;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  button.submit-btn:disabled { background: #aaa; cursor: not-allowed; }
+  button.submit-btn:hover:not(:disabled) { background: #1a252f; }
+
+  .loading {
+    display: none;
+    text-align: center;
+    margin-top: 20px;
+    color: #666;
+    font-size: 14px;
+  }
+  .spinner {
+    border: 3px solid #eee;
+    border-top: 3px solid #2c3e50;
+    border-radius: 50%;
+    width: 24px; height: 24px;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto 8px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .error-box {
+    display: none;
+    margin-top: 20px;
+    background: #fdecea;
+    color: #a02c2c;
+    border: 1px solid #f5b8b1;
+    border-radius: 6px;
+    padding: 14px;
+    font-size: 14px;
+  }
+
+  .result {
+    display: none;
+    margin-top: 28px;
+    border-top: 1px solid #eee;
+    padding-top: 24px;
+  }
+  .score-badge {
+    display: inline-block;
+    font-size: 28px;
+    font-weight: 700;
+    padding: 8px 20px;
+    border-radius: 8px;
+    color: white;
+  }
+  .score-low { background: #d9534f; }
+  .score-mid { background: #f0ad4e; }
+  .score-high { background: #5cb85c; }
+
+  .section-title {
+    font-size: 14px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #555;
+    margin-top: 20px;
+    margin-bottom: 8px;
+    letter-spacing: 0.5px;
+  }
+  .analisis-text { font-size: 14px; line-height: 1.6; color: #333; }
+  ul.list-box { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.7; }
+  ul.list-box.kekurangan li { color: #a02c2c; }
+  ul.list-box.rekomendasi li { color: #1e7145; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>📄 Evaluasi Dokumen Penawaran</h1>
+  <p class="subtitle">Upload file PDF penawaran untuk dievaluasi otomatis oleh AI.</p>
+
+  <div class="upload-box" id="uploadBox">
+    <input type="file" id="fileInput" accept="application/pdf">
+    <div id="uploadLabel">📎 Klik atau seret file PDF ke sini</div>
+    <div class="file-name" id="fileName"></div>
+  </div>
+
+  <button class="submit-btn" id="submitBtn" disabled>Evaluasi Dokumen</button>
+
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    Sedang menganalisis dokumen...
+  </div>
+
+  <div class="error-box" id="errorBox"></div>
+
+  <div class="result" id="result">
+    <div id="scoreBadge"></div>
+    <div class="section-title">Analisis</div>
+    <div class="analisis-text" id="analisisText"></div>
+    <div class="section-title">Kekurangan</div>
+    <ul class="list-box kekurangan" id="kekuranganList"></ul>
+    <div class="section-title">Rekomendasi</div>
+    <ul class="list-box rekomendasi" id="rekomendasiList"></ul>
+  </div>
+</div>
+
+<script>
+  const uploadBox = document.getElementById('uploadBox');
+  const fileInput = document.getElementById('fileInput');
+  const fileNameEl = document.getElementById('fileName');
+  const submitBtn = document.getElementById('submitBtn');
+  const loading = document.getElementById('loading');
+  const errorBox = document.getElementById('errorBox');
+  const result = document.getElementById('result');
+
+  let selectedFile = null;
+
+  uploadBox.addEventListener('click', () => fileInput.click());
+
+  uploadBox.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadBox.classList.add('dragover');
+  });
+  uploadBox.addEventListener('dragleave', () => uploadBox.classList.remove('dragover'));
+  uploadBox.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadBox.classList.remove('dragover');
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  });
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) handleFile(fileInput.files[0]);
+  });
+
+  function handleFile(file) {
+    if (file.type !== 'application/pdf') {
+      showError('Hanya file PDF yang diperbolehkan.');
+      return;
+    }
+    selectedFile = file;
+    fileNameEl.textContent = '✅ ' + file.name;
+    submitBtn.disabled = false;
+    errorBox.style.display = 'none';
+    result.style.display = 'none';
+  }
+
+  submitBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    errorBox.style.display = 'none';
+    result.style.display = 'none';
+    loading.style.display = 'block';
+    submitBtn.disabled = true;
+
+    const formData = new FormData();
+    formData.append('file', selectedFile);
+
+    try {
+      const res = await fetch('/api/evaluation/upload', {
+        method: 'POST',
+        body: formData
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.message || 'Terjadi kesalahan saat evaluasi.');
+      }
+
+      renderResult(data);
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      loading.style.display = 'none';
+      submitBtn.disabled = false;
+    }
+  });
+
+  function renderResult(data) {
+    const badge = document.getElementById('scoreBadge');
+    const skor = data.skor;
+    let cls = 'score-low';
+    if (skor >= 4) cls = 'score-high';
+    else if (skor >= 2.5) cls = 'score-mid';
+
+    badge.innerHTML = `<span class="score-badge ${cls}">${skor.toFixed(2)} / 5.00</span>`;
+    document.getElementById('analisisText').textContent = data.analisis;
+
+    const kekuranganList = document.getElementById('kekuranganList');
+    kekuranganList.innerHTML = '';
+    (data.kekurangan || []).forEach(item => {
+      const li = document.createElement('li');
+      li.textContent = item;
+      kekuranganList.appendChild(li);
+    });
+
+    const rekomendasiList = document.getElementById('rekomendasiList');
+    rekomendasiList.innerHTML = '';
+    (data.rekomendasi || []).forEach(item => {
+      const li = document.createElement('li');
+      li.textContent = item;
+      rekomendasiList.appendChild(li);
+    });
+
+    result.style.display = 'block';
+  }
+
+  function showError(msg) {
+    errorBox.textContent = '❌ ' + msg;
+    errorBox.style.display = 'block';
+  }
+</script>
+
+</body>
+</html>
